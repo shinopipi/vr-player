@@ -1,0 +1,9 @@
+{
+  "appId": "com.shinopipi.vrplayer",
+  "appName": "3Dプレーヤー",
+  "webDir": "www",
+  "ios": {
+    "contentInset": "never",
+    "allowsLinkPreview": false
+  }
+}

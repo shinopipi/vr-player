@@ -1,0 +1,73 @@
+name: Build iPhone app (unsigned IPA)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - index.html
+      - ios-app/**
+      - .github/workflows/ios-build.yml
+
+jobs:
+  build:
+    runs-on: macos-14
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Prepare web files
+        run: |
+          mkdir -p ios-app/www
+          cp index.html manifest.webmanifest icon-*.png ios-app/www/
+
+      - name: Install Capacitor and create the iOS project
+        working-directory: ios-app
+        run: |
+          npm install
+          npx cap add ios
+          npx cap sync ios
+
+      - name: App settings (name, landscape, inline video)
+        working-directory: ios-app/ios/App/App
+        run: |
+          PL=Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName 3Dプレーヤー" $PL || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string 3Dプレーヤー" $PL
+          /usr/libexec/PlistBuddy -c "Add :UIRequiresFullScreen bool true" $PL || true
+          /usr/libexec/PlistBuddy -c "Add :UIStatusBarHidden bool true" $PL || true
+          /usr/libexec/PlistBuddy -c "Add :UIViewControllerBasedStatusBarAppearance bool false" $PL || true
+          /usr/libexec/PlistBuddy -c "Add :UIFileSharingEnabled bool true" $PL || true
+          /usr/libexec/PlistBuddy -c "Add :LSSupportsOpeningDocumentsInPlace bool true" $PL || true
+          /usr/libexec/PlistBuddy -c "Add :NSMotionUsageDescription string 頭の動きで見回すために使います" $PL || true
+          /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes array" $PL || true
+          /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes:0 string audio" $PL || true
+
+      - name: App icon
+        run: |
+          ICON_DIR=ios-app/ios/App/App/Assets.xcassets/AppIcon.appiconset
+          sips -z 1024 1024 icon-v2-512.png --out "$ICON_DIR/AppIcon-512@2x.png"
+
+      - name: Build (without signing)
+        working-directory: ios-app/ios/App
+        run: |
+          if [ -d App.xcworkspace ]; then TARGET="-workspace App.xcworkspace"; else TARGET="-project App.xcodeproj"; fi
+          xcodebuild $TARGET -scheme App -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+
+      - name: Package IPA
+        run: |
+          APP=$(find ios-app/ios/App/build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -1)
+          mkdir -p out/Payload
+          cp -R "$APP" out/Payload/
+          cd out && zip -qry vr-player.ipa Payload && ls -la vr-player.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vr-player-ipa
+          path: out/vr-player.ipa
+          retention-days: 30
